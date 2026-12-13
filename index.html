@@ -1,0 +1,444 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a1d33">
+<meta name="description" content="All of Bermuda in 3D: spin, zoom and fly around the island, from Dockyard to St. George's.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🏝️</text></svg>">
+<title>Bermuda in 3D</title>
+<style>
+  :root { --glass: rgba(14, 26, 42, 0.62); --stroke: rgba(255,255,255,0.14); --text: #f4f7fb; --muted: rgba(244,247,251,0.66); --accent: #5fb2ff; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0a1d33; color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    overscroll-behavior: none; }
+  #gl, #labels { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  #gl { touch-action: none; cursor: grab; }
+  #gl.drag { cursor: grabbing; }
+  #labels { pointer-events: none; }
+  .glass { background: var(--glass); -webkit-backdrop-filter: blur(18px) saturate(160%); backdrop-filter: blur(18px) saturate(160%);
+    border: 1px solid var(--stroke); border-radius: 18px; box-shadow: 0 8px 30px rgba(0,0,0,0.28); }
+  #top { position: fixed; top: calc(env(safe-area-inset-top) + 14px); left: calc(env(safe-area-inset-left) + 14px);
+    padding: 10px 16px; pointer-events: none; }
+  #top h1 { margin: 0; font-size: 17px; font-weight: 650; letter-spacing: -0.01em; }
+  #top p { margin: 2px 0 0; font-size: 12.5px; color: var(--muted); }
+  #panel { position: fixed; left: 50%; transform: translateX(-50%);
+    bottom: calc(env(safe-area-inset-bottom) + 34px);
+    display: flex; flex-direction: column; gap: 8px; padding: 8px; max-width: calc(100vw - 20px); }
+  .row { display: flex; gap: 6px; align-items: center; }
+  #presets { overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  #presets::-webkit-scrollbar { display: none; }
+  .chips { display: flex; gap: 6px; }
+  button { font: inherit; color: var(--text); background: rgba(255,255,255,0.08); border: 1px solid transparent;
+    border-radius: 999px; padding: 8px 13px; font-size: 13.5px; font-weight: 550; cursor: pointer; white-space: nowrap;
+    transition: background .18s ease, color .18s ease, transform .18s ease; }
+  button:hover { background: rgba(255,255,255,0.16); }
+  button:active { transform: scale(0.96); }
+  button.on { background: #f4f7fb; color: #0b1a2d; }
+  .seg { display: flex; padding: 3px; border-radius: 999px; background: rgba(0,0,0,0.22); gap: 2px; }
+  .seg button { padding: 6px 12px; font-size: 13px; }
+  #row2 { justify-content: space-between; padding: 0 2px 0 6px; }
+  #row2 .lbl { font-size: 12.5px; color: var(--muted); margin-right: 4px; }
+  .toggle { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; padding: 4px 6px; user-select: none; }
+  .toggle input { position: absolute; opacity: 0; width: 0; height: 0; }
+  .switch { width: 40px; height: 24px; border-radius: 999px; background: rgba(255,255,255,0.22); position: relative; transition: background .2s; }
+  .switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 20px; height: 20px; border-radius: 50%; background: #fff;
+    transition: transform .2s cubic-bezier(.2,.8,.2,1); }
+  .toggle input:checked + .switch { background: #34c759; }
+  .toggle input:checked + .switch::after { transform: translateX(16px); }
+  #hint { position: fixed; right: calc(env(safe-area-inset-right) + 14px); top: calc(env(safe-area-inset-top) + 14px);
+    padding: 8px 12px; font-size: 12px; color: var(--muted); pointer-events: none; transition: opacity .6s; }
+  footer { position: fixed; left: 0; right: 0; bottom: calc(env(safe-area-inset-bottom) + 6px); text-align: center;
+    font-size: 10.5px; color: rgba(244,247,251,0.62); padding: 0 10px; pointer-events: none; line-height: 1.35; }
+  footer a { color: inherit; pointer-events: auto; text-decoration: underline; text-underline-offset: 2px; }
+  #loading { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 12px;
+    background: #0a1d33; transition: opacity .5s; z-index: 5; }
+  #loading.done { opacity: 0; pointer-events: none; }
+  .spin { width: 28px; height: 28px; border-radius: 50%; border: 3px solid rgba(255,255,255,0.18); border-top-color: #fff; animation: sp .9s linear infinite; }
+  @keyframes sp { to { transform: rotate(360deg); } }
+  #msg { font-size: 13px; color: var(--muted); max-width: 320px; text-align: center; padding: 0 20px; }
+  @media (max-width: 640px) and (orientation: portrait) {
+    #panel { bottom: calc(env(safe-area-inset-bottom) + 58px); width: calc(100vw - 16px); padding: 8px; }
+    #presets { overflow: visible; }
+    .chips { flex-wrap: wrap; justify-content: center; width: 100%; }
+    footer { font-size: 9.5px; bottom: calc(env(safe-area-inset-bottom) + 4px); }
+    button { padding: 7px 11px; }
+  }
+  @media (max-width: 640px) {
+    #top h1 { font-size: 15px; }
+    #top p { display: none; }
+    #hint { display: none; }
+    #panel { width: calc(100vw - 20px); }
+    button { padding: 8px 11px; font-size: 13px; }
+  }
+  @media (pointer: coarse) { #hint { display: none; } }
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<canvas id="labels"></canvas>
+<div id="top" class="glass"><h1>Bermuda in 3D</h1><p>The whole island, Dockyard to St. George's</p></div>
+<div id="hint" class="glass">Drag to rotate · Right-drag to pan · Scroll to zoom</div>
+<div id="panel" class="glass">
+  <div class="row" id="presets"><div class="chips" id="chips"></div></div>
+  <div class="row" id="row2">
+    <div class="row"><span class="lbl">Height</span><div class="seg" id="exseg"></div></div>
+    <label class="toggle"><span>Buildings</span><input id="bld" type="checkbox" checked><span class="switch"></span></label>
+  </div>
+</div>
+<footer>Buildings and coastline © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors (ODbL) · Sea imagery: Sentinel-2 cloudless 2020 by <a href="https://s2maps.eu">EOX IT Services GmbH</a> (CC BY-NC-SA 4.0, contains modified Copernicus Sentinel data) · Land imagery: Esri World Imagery (Esri, Maxar, Earthstar Geographics) · Elevation: AWS Terrain Tiles</footer>
+<div id="loading"><div class="spin"></div><div id="msg">Loading Bermuda…</div></div>
+<script>
+(function () {
+  "use strict";
+  var S = 32.24, N = 32.40, W = -64.90, E = -64.63;
+  var WM = 1, HMM = 1, GW = 0, GH = 0;
+  function mercY(lat) { return Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI / 180) / 2)); }
+  function toWorld(lat, lon) {
+    var x = (lon - W) / (E - W) * WM - WM / 2;
+    var north = (0.5 - (mercY(N) - mercY(lat)) / (mercY(N) - mercY(S))) * HMM;
+    return [x, -north];
+  }
+  function viewAt(lat, lon, d, elDeg, az) { var p = toWorld(lat, lon); return { tx: p[0], tz: p[1], d: d * fit(), az: az, el: elDeg * Math.PI / 180 }; }
+  function fit() { var a = window.innerWidth / Math.max(1, window.innerHeight); return a < 1.3 ? Math.min(2.6, Math.pow(1.3 / a, 0.85)) : 1; }
+  var PRESETS = [
+    { key: "all", label: "Whole Island", get: function () { return { tx: 0, tz: 600, d: 27000 * fit(), az: -0.3, el: 50 * Math.PI / 180 }; } },
+    { key: "ham", label: "Hamilton", get: function () { return viewAt(32.2935, -64.7830, 2600, 30, 0.25); } },
+    { key: "dock", label: "Dockyard", get: function () { return viewAt(32.3245, -64.8340, 2800, 32, 0.9); } },
+    { key: "south", label: "South Shore", get: function () { return viewAt(32.2580, -64.8230, 2300, 30, 2.75); } },
+    { key: "stg", label: "St. George's", get: function () { return viewAt(32.3790, -64.6800, 3400, 32, 0.35); } }
+  ];
+  var PLACES = [
+    ["Hamilton", 32.2935, -64.7830], ["St. George's", 32.3818, -64.6770], ["Royal Naval Dockyard", 32.3265, -64.8345],
+    ["Somerset", 32.2960, -64.8650], ["Horseshoe Bay", 32.2546, -64.8257], ["Gibbs Hill Lighthouse", 32.2526, -64.8346],
+    ["L.F. Wade Airport", 32.3640, -64.6787], ["Harrington Sound", 32.3330, -64.7230], ["Great Sound", 32.2950, -64.8390],
+    ["Flatts", 32.3225, -64.7370], ["Elbow Beach", 32.2705, -64.7880], ["Tucker's Town", 32.3340, -64.6960]
+  ];
+  var WALLS = [[0.94, 0.77, 0.79], [0.75, 0.84, 0.91], [0.96, 0.89, 0.67], [0.78, 0.89, 0.77], [0.87, 0.81, 0.91], [0.96, 0.83, 0.72], [0.96, 0.95, 0.92], [0.96, 0.95, 0.92]];
+
+  function persp(f, a, n, fa) { var t = 1 / Math.tan(f / 2), m = new Float32Array(16); m[0] = t / a; m[5] = t; m[10] = (fa + n) / (n - fa); m[11] = -1; m[14] = 2 * fa * n / (n - fa); return m; }
+  function norm3(v) { var l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; }
+  function cross(a, b) { return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; }
+  function dot(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+  function lookAt(e, c) {
+    var z = norm3([e[0] - c[0], e[1] - c[1], e[2] - c[2]]); var x = norm3(cross([0, 1, 0], z)); var y = cross(z, x);
+    return new Float32Array([x[0], y[0], z[0], 0, x[1], y[1], z[1], 0, x[2], y[2], z[2], 0, -dot(x, e), -dot(y, e), -dot(z, e), 1]);
+  }
+  function mul(a, b) { var o = new Float32Array(16); for (var c = 0; c < 4; c++) for (var r = 0; r < 4; r++) { var s = 0; for (var k = 0; k < 4; k++) s += a[k * 4 + r] * b[c * 4 + k]; o[c * 4 + r] = s; } return o; }
+  function loadImg(src) { return new Promise(function (res, rej) { var im = new Image(); im.onload = function () { res(im); }; im.onerror = function () { rej(new Error("Could not load " + src)); }; im.src = src; }); }
+  function compile(gl, vs, fs) {
+    function mk(t, s) { var sh = gl.createShader(t); gl.shaderSource(sh, s); gl.compileShader(sh); if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error(String(gl.getShaderInfoLog(sh))); return sh; }
+    var p = gl.createProgram(); gl.attachShader(p, mk(gl.VERTEX_SHADER, vs)); gl.attachShader(p, mk(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(String(gl.getProgramInfoLog(p)));
+    return p;
+  }
+  var PREC = "#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n";
+  var T_VS = "attribute vec2 a_xz; attribute float a_h; attribute vec3 a_n; attribute vec2 a_uv;\nuniform mat4 u_mvp; uniform float u_ex; uniform vec3 u_eye;\nvarying vec2 v_uv; varying vec3 v_n; varying vec3 v_p;\nvoid main(){ vec3 p = vec3(a_xz.x, a_h * u_ex, a_xz.y); v_uv = a_uv; v_n = a_n; v_p = p; gl_Position = u_mvp * vec4(p, 1.0); }";
+  var T_FS = PREC + "uniform sampler2D u_tex; uniform vec3 u_sun; uniform vec3 u_fog; uniform vec2 u_fr; uniform float u_solid; uniform vec3 u_col; uniform vec3 u_eye;\nvarying vec2 v_uv; varying vec3 v_n; varying vec3 v_p;\nvoid main(){ float eg = min(min(v_uv.x, 1.0 - v_uv.x), min(v_uv.y, 1.0 - v_uv.y)); vec3 c = u_solid > 0.5 ? u_col : mix(u_col, texture2D(u_tex, v_uv).rgb, smoothstep(0.0, 0.02, eg)); float l = 0.6 + 0.5 * max(dot(normalize(v_n), u_sun), 0.0); c *= l;\n float f = smoothstep(u_fr.x, u_fr.y, distance(v_p, u_eye)); gl_FragColor = vec4(mix(c, u_fog, f), 1.0); }";
+  var B_VS = "attribute vec2 a_xz; attribute float a_base; attribute float a_loc; attribute vec3 a_n; attribute vec3 a_c;\nuniform mat4 u_mvp; uniform float u_ex; uniform vec3 u_eye;\nvarying vec3 v_n; varying vec3 v_c; varying float v_d;\nvoid main(){ vec3 p = vec3(a_xz.x, a_base * u_ex + a_loc, a_xz.y); v_n = a_n; v_c = a_c; v_d = distance(p, u_eye); gl_Position = u_mvp * vec4(p, 1.0); }";
+  var B_FS = PREC + "uniform vec3 u_sun; uniform vec3 u_fog; uniform vec2 u_fr;\nvarying vec3 v_n; varying vec3 v_c; varying float v_d;\nvoid main(){ float l = 0.58 + 0.5 * max(dot(normalize(v_n), u_sun), 0.0); vec3 c = v_c * l; float f = smoothstep(u_fr.x, u_fr.y, v_d); gl_FragColor = vec4(mix(c, u_fog, f), 1.0); }";
+
+  var canvas = document.getElementById("gl"), lab = document.getElementById("labels");
+  var loading = document.getElementById("loading"), msg = document.getElementById("msg");
+  function fail(t) { loading.classList.remove("done"); msg.textContent = t; var s = loading.querySelector(".spin"); if (s) s.style.display = "none"; }
+  var gl = canvas.getContext("webgl", { antialias: true, alpha: false, powerPreference: "high-performance" });
+  if (!gl) { fail("This browser couldn't start WebGL, which the 3D view needs."); return; }
+  var useUint = !!gl.getExtension("OES_element_index_uint");
+  var ctx = lab.getContext("2d");
+  var coarse = window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
+
+  var exv = 2, showB = true, dirty = true, dpr = 1;
+  var view = null, anim = null;
+  var heights = null;
+  var tProg = null, bProg = null;
+  var tBuf = gl.createBuffer(), tIdx = gl.createBuffer(), oBuf = gl.createBuffer(), bBuf = gl.createBuffer(), bIdx = gl.createBuffer();
+  var tCount = 0, bCount = 0, tex = null;
+  var idxType = useUint ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT;
+
+  // UI
+  var chips = document.getElementById("chips");
+  PRESETS.forEach(function (p, i) {
+    var b = document.createElement("button"); b.textContent = p.label; b.id = "p-" + p.key; if (i === 0) b.className = "on";
+    b.addEventListener("click", function () {
+      Array.prototype.forEach.call(chips.children, function (c) { c.className = ""; }); b.className = "on";
+      flyTo(p.get());
+    });
+    chips.appendChild(b);
+  });
+  function flyTo(v) { anim = { from: Object.assign({}, view), to: v, t0: -1 }; }
+  var exseg = document.getElementById("exseg");
+  [["1", "1×"], ["2", "2×"], ["4", "4×"]].forEach(function (o) {
+    var b = document.createElement("button"); b.textContent = o[1]; b.id = "ex-" + o[0]; if (o[0] === "2") b.className = "on";
+    b.addEventListener("click", function () {
+      Array.prototype.forEach.call(exseg.children, function (c) { c.className = ""; }); b.className = "on";
+      exv = Number(o[0]); if (tProg) buildTerrain(); dirty = true;
+    });
+    exseg.appendChild(b);
+  });
+  document.getElementById("bld").addEventListener("change", function (e) { showB = e.target.checked; dirty = true; });
+
+  function hAt(x, z) {
+    var fi = Math.min(GW - 1, Math.max(0, (x + WM / 2) / WM * (GW - 1)));
+    var fj = Math.min(GH - 1, Math.max(0, (z + HMM / 2) / HMM * (GH - 1)));
+    var i0 = Math.floor(fi), j0 = Math.floor(fj), i1 = Math.min(GW - 1, i0 + 1), j1 = Math.min(GH - 1, j0 + 1);
+    var a = fi - i0, b = fj - j0;
+    return (heights[j0 * GW + i0] * (1 - a) + heights[j0 * GW + i1] * a) * (1 - b) + (heights[j1 * GW + i0] * (1 - a) + heights[j1 * GW + i1] * a) * b;
+  }
+  function buildTerrain() {
+    var dx = WM / (GW - 1), dz = HMM / (GH - 1);
+    var arr = new Float32Array(GW * GH * 8);
+    for (var j = 0; j < GH; j++) for (var i = 0; i < GW; i++) {
+      var k = j * GW + i, o = k * 8;
+      var hl = heights[j * GW + Math.max(0, i - 1)], hr = heights[j * GW + Math.min(GW - 1, i + 1)];
+      var hu = heights[Math.max(0, j - 1) * GW + i], hd = heights[Math.min(GH - 1, j + 1) * GW + i];
+      var n = norm3([-(hr - hl) * exv / (2 * dx), 1, -(hd - hu) * exv / (2 * dz)]);
+      arr[o] = -WM / 2 + i * dx; arr[o + 1] = -HMM / 2 + j * dz; arr[o + 2] = heights[k];
+      arr[o + 3] = n[0]; arr[o + 4] = n[1]; arr[o + 5] = n[2]; arr[o + 6] = i / (GW - 1); arr[o + 7] = j / (GH - 1);
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, tBuf); gl.bufferData(gl.ARRAY_BUFFER, arr, gl.STATIC_DRAW);
+  }
+  function buildBuildings(buf) {
+    var dv = new DataView(buf), n = Math.floor(buf.byteLength / 8);
+    var v = new Float32Array(n * 20 * 10), idx = useUint ? new Uint32Array(n * 30) : new Uint16Array(n * 30);
+    var vo = 0, io = 0, vc = 0;
+    for (var b = 0; b < n; b++) {
+      var o = b * 8;
+      var cx = dv.getInt16(o, true) / 2, cn = dv.getInt16(o + 2, true) / 2;
+      var w = dv.getUint8(o + 4), l = dv.getUint8(o + 5), a = dv.getUint8(o + 6) / 255 * Math.PI, h = dv.getUint8(o + 7) / 2;
+      var ca = Math.cos(a), sa = Math.sin(a), pts = [], s = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+      for (var q = 0; q < 4; q++) { var lx = cx + s[q][0] * w / 2 * ca - s[q][1] * l / 2 * sa, ly = cn + s[q][0] * w / 2 * sa + s[q][1] * l / 2 * ca; pts.push([lx, -ly]); }
+      var base = Infinity; for (q = 0; q < 4; q++) base = Math.min(base, hAt(pts[q][0], pts[q][1]));
+      base -= 0.4;
+      var col = WALLS[Math.imul(b, 2654435761) >>> 0 & 7], czw = -cn;
+      var put = function (x, z, loc, nx, ny, nz, c) { v[vo++] = x; v[vo++] = z; v[vo++] = base; v[vo++] = loc; v[vo++] = nx; v[vo++] = ny; v[vo++] = nz; v[vo++] = c[0]; v[vo++] = c[1]; v[vo++] = c[2]; };
+      for (var e = 0; e < 4; e++) {
+        var p0 = pts[e], p1 = pts[(e + 1) % 4];
+        var nx = p1[1] - p0[1], nz = -(p1[0] - p0[0]);
+        var mx = (p0[0] + p1[0]) / 2 - cx, mz = (p0[1] + p1[1]) / 2 - czw;
+        if (nx * mx + nz * mz < 0) { nx = -nx; nz = -nz; }
+        var ln = Math.hypot(nx, nz) || 1; nx /= ln; nz /= ln;
+        put(p0[0], p0[1], 0, nx, 0, nz, col); put(p1[0], p1[1], 0, nx, 0, nz, col);
+        put(p1[0], p1[1], h + 0.4, nx, 0, nz, col); put(p0[0], p0[1], h + 0.4, nx, 0, nz, col);
+        idx[io++] = vc; idx[io++] = vc + 1; idx[io++] = vc + 2; idx[io++] = vc; idx[io++] = vc + 2; idx[io++] = vc + 3; vc += 4;
+      }
+      var roof = [0.97, 0.97, 0.95];
+      for (q = 0; q < 4; q++) put(pts[q][0], pts[q][1], h + 0.4, 0, 1, 0, roof);
+      idx[io++] = vc; idx[io++] = vc + 1; idx[io++] = vc + 2; idx[io++] = vc; idx[io++] = vc + 2; idx[io++] = vc + 3; vc += 4;
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, bBuf); gl.bufferData(gl.ARRAY_BUFFER, v, gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, bIdx); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
+    bCount = io;
+  }
+  function attrs(p, list, stride) {
+    for (var i = 0; i < 8; i++) gl.disableVertexAttribArray(i);
+    var off = 0;
+    for (var k = 0; k < list.length; k++) {
+      var loc = gl.getAttribLocation(p, list[k][0]);
+      if (loc >= 0) { gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, list[k][1], gl.FLOAT, false, stride * 4, off * 4); }
+      off += list[k][1];
+    }
+  }
+  var FOG = [0.055, 0.15, 0.28], OCEAN = [0.05, 0.14, 0.27], SUN = norm3([-0.45, 0.8, 0.35]);
+  var labelBoxes = [];
+  function draw() {
+    var cw = canvas.width, ch = canvas.height;
+    gl.viewport(0, 0, cw, ch);
+    gl.clearColor(FOG[0], FOG[1], FOG[2], 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    if (!tProg || !bProg || !tex) return;
+    var ce = Math.cos(view.el), ty = hAt(view.tx, view.tz) * exv;
+    var eye = [view.tx + view.d * ce * Math.sin(view.az), ty + view.d * Math.sin(view.el), view.tz + view.d * ce * Math.cos(view.az)];
+    var near = Math.max(2, view.d * 0.02), far = view.d * 6 + 90000;
+    var mvp = mul(persp(45 * Math.PI / 180, cw / Math.max(1, ch), near, far), lookAt(eye, [view.tx, ty, view.tz]));
+    var fr = [view.d * 1.0 + 6000, view.d * 3.2 + 40000];
+    gl.enable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE);
+    gl.useProgram(tProg);
+    gl.uniformMatrix4fv(gl.getUniformLocation(tProg, "u_mvp"), false, mvp);
+    gl.uniform1f(gl.getUniformLocation(tProg, "u_ex"), exv);
+    gl.uniform3fv(gl.getUniformLocation(tProg, "u_eye"), eye);
+    gl.uniform3fv(gl.getUniformLocation(tProg, "u_sun"), SUN);
+    gl.uniform3fv(gl.getUniformLocation(tProg, "u_fog"), FOG);
+    gl.uniform2fv(gl.getUniformLocation(tProg, "u_fr"), fr);
+    gl.uniform3fv(gl.getUniformLocation(tProg, "u_col"), OCEAN);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex); gl.uniform1i(gl.getUniformLocation(tProg, "u_tex"), 0);
+    var tl = [["a_xz", 2], ["a_h", 1], ["a_n", 3], ["a_uv", 2]];
+    gl.uniform1f(gl.getUniformLocation(tProg, "u_solid"), 1);
+    gl.bindBuffer(gl.ARRAY_BUFFER, oBuf); attrs(tProg, tl, 8); gl.drawArrays(gl.TRIANGLES, 0, 6);
+    gl.uniform1f(gl.getUniformLocation(tProg, "u_solid"), 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, tBuf); attrs(tProg, tl, 8);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, tIdx); gl.drawElements(gl.TRIANGLES, tCount, idxType, 0);
+    if (showB && bCount > 0) {
+      gl.useProgram(bProg);
+      gl.uniformMatrix4fv(gl.getUniformLocation(bProg, "u_mvp"), false, mvp);
+      gl.uniform1f(gl.getUniformLocation(bProg, "u_ex"), exv);
+      gl.uniform3fv(gl.getUniformLocation(bProg, "u_eye"), eye);
+      gl.uniform3fv(gl.getUniformLocation(bProg, "u_sun"), SUN);
+      gl.uniform3fv(gl.getUniformLocation(bProg, "u_fog"), FOG);
+      gl.uniform2fv(gl.getUniformLocation(bProg, "u_fr"), fr);
+      gl.bindBuffer(gl.ARRAY_BUFFER, bBuf); attrs(bProg, [["a_xz", 2], ["a_base", 1], ["a_loc", 1], ["a_n", 3], ["a_c", 3]], 10);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, bIdx); gl.drawElements(gl.TRIANGLES, bCount, idxType, 0);
+    }
+    if (ctx) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, lab.width, lab.height);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      var W2 = lab.width / dpr, H2 = lab.height / dpr;
+      var fs = W2 < 640 ? 12 : 13;
+      ctx.font = "600 " + fs + "px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "bottom";
+      labelBoxes = [];
+      for (var i = 0; i < PLACES.length; i++) {
+        var pl = PLACES[i], p = toWorld(pl[1], pl[2]), y = hAt(p[0], p[1]) * exv + 6;
+        var c0 = mvp[0] * p[0] + mvp[4] * y + mvp[8] * p[1] + mvp[12];
+        var c1 = mvp[1] * p[0] + mvp[5] * y + mvp[9] * p[1] + mvp[13];
+        var c3 = mvp[3] * p[0] + mvp[7] * y + mvp[11] * p[1] + mvp[15];
+        if (c3 <= 0) continue;
+        var sx = (c0 / c3 * 0.5 + 0.5) * W2, sy = (1 - (c1 / c3 * 0.5 + 0.5)) * H2;
+        if (sx < -50 || sx > W2 + 50 || sy < 0 || sy > H2) continue;
+        var tw = ctx.measureText(pl[0]).width;
+        sx = Math.min(W2 - tw / 2 - 6, Math.max(tw / 2 + 6, sx));
+        var box = [sx - tw / 2 - 3, sy - fs - 10, sx + tw / 2 + 3, sy + 2];
+        var hit = false;
+        for (var j = 0; j < labelBoxes.length; j++) { var o = labelBoxes[j]; if (box[0] < o[2] && box[2] > o[0] && box[1] < o[3] && box[3] > o[1]) { hit = true; break; } }
+        if (hit) continue;
+        labelBoxes.push(box);
+        ctx.fillStyle = "rgba(255,255,255,0.95)"; ctx.beginPath(); ctx.arc(sx, sy, 3, 0, Math.PI * 2); ctx.fill();
+        ctx.lineWidth = 3; ctx.strokeStyle = "rgba(10,25,40,0.75)"; ctx.strokeText(pl[0], sx, sy - 6);
+        ctx.fillStyle = "#ffffff"; ctx.fillText(pl[0], sx, sy - 6);
+      }
+    }
+  }
+  function loop(t) {
+    if (anim && view) {
+      if (anim.t0 < 0) anim.t0 = t;
+      var k = Math.max(0, Math.min(1, (t - anim.t0) / 1100)), e = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
+      var daz = anim.to.az - anim.from.az; while (daz > Math.PI) daz -= 2 * Math.PI; while (daz < -Math.PI) daz += 2 * Math.PI;
+      view.tx = anim.from.tx + (anim.to.tx - anim.from.tx) * e; view.tz = anim.from.tz + (anim.to.tz - anim.from.tz) * e;
+      view.d = Math.exp(Math.log(anim.from.d) + (Math.log(anim.to.d) - Math.log(anim.from.d)) * e);
+      view.az = anim.from.az + daz * e; view.el = anim.from.el + (anim.to.el - anim.from.el) * e;
+      if (k >= 1) anim = null; dirty = true;
+    }
+    if (dirty) { dirty = false; draw(); }
+    requestAnimationFrame(loop);
+  }
+  function resize() {
+    dpr = Math.min(coarse ? 2 : 2, window.devicePixelRatio || 1);
+    var w = window.innerWidth, h = window.innerHeight;
+    canvas.width = Math.max(1, Math.round(w * dpr)); canvas.height = Math.max(1, Math.round(h * dpr));
+    lab.width = canvas.width; lab.height = canvas.height; dirty = true;
+  }
+  window.addEventListener("resize", resize); window.addEventListener("orientationchange", function () { setTimeout(resize, 250); });
+  if (window.visualViewport) window.visualViewport.addEventListener("resize", resize);
+  resize();
+
+  // Pointer controls: one finger / left drag rotates, two fingers pinch-zoom + pan, right/shift drag pans
+  var ptrs = new Map(), panMode = false, pinch = null;
+  function clampView() {
+    view.el = Math.min(89 * Math.PI / 180, Math.max(8 * Math.PI / 180, view.el));
+    view.d = Math.min(70000, Math.max(250, view.d));
+    view.tx = Math.min(16000, Math.max(-16000, view.tx)); view.tz = Math.min(12000, Math.max(-12000, view.tz));
+  }
+  function pan(dx, dy) {
+    var k = view.d * 0.0012 * (canvas.height / dpr) / 600;
+    k = Math.max(view.d * 0.0006, k);
+    var rx = Math.cos(view.az), rz = -Math.sin(view.az), fx = -Math.sin(view.az), fz = -Math.cos(view.az);
+    view.tx += -rx * dx * k + fx * dy * k; view.tz += -rz * dx * k + fz * dy * k;
+  }
+  function pinchState() {
+    var pts = Array.from(ptrs.values()); if (pts.length < 2) return null;
+    return { d: Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y), a: Math.atan2(pts[1].y - pts[0].y, pts[1].x - pts[0].x),
+      mx: (pts[0].x + pts[1].x) / 2, my: (pts[0].y + pts[1].y) / 2 };
+  }
+  canvas.addEventListener("pointerdown", function (e) {
+    if (!view) return;
+    e.preventDefault();
+    try { canvas.setPointerCapture(e.pointerId); } catch (x) {}
+    canvas.classList.add("drag");
+    ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    panMode = e.button === 2 || e.shiftKey; anim = null;
+    pinch = ptrs.size === 2 ? pinchState() : null;
+  });
+  canvas.addEventListener("pointermove", function (e) {
+    var prev = ptrs.get(e.pointerId); if (!prev || !view) return;
+    e.preventDefault();
+    if (ptrs.size === 1) {
+      var dx = e.clientX - prev.x, dy = e.clientY - prev.y;
+      if (panMode) pan(dx, dy); else { view.az -= dx * 0.006; view.el += dy * 0.004; }
+    }
+    ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (ptrs.size >= 2) {
+      var s = pinchState();
+      if (pinch && s) {
+        if (pinch.d > 0 && s.d > 0) view.d *= pinch.d / s.d;
+        var da = s.a - pinch.a; while (da > Math.PI) da -= 2 * Math.PI; while (da < -Math.PI) da += 2 * Math.PI;
+        view.az += da;
+        pan(s.mx - pinch.mx, s.my - pinch.my);
+      }
+      pinch = s;
+    }
+    clampView(); dirty = true;
+  });
+  function up(e) { ptrs.delete(e.pointerId); if (ptrs.size < 2) pinch = null; if (ptrs.size === 0) canvas.classList.remove("drag"); }
+  canvas.addEventListener("pointerup", up); canvas.addEventListener("pointercancel", up); canvas.addEventListener("lostpointercapture", up);
+  canvas.addEventListener("wheel", function (e) { if (!view) return; e.preventDefault(); anim = null; var dy = e.deltaY * (e.deltaMode === 1 ? 16 : 1); view.d *= Math.exp(dy * 0.0012); clampView(); dirty = true; }, { passive: false });
+  canvas.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+  // Safari pinch gestures on the page
+  ["gesturestart", "gesturechange", "gestureend"].forEach(function (n) { document.addEventListener(n, function (e) { e.preventDefault(); }, { passive: false }); });
+  document.addEventListener("touchmove", function (e) { if (e.target === canvas) e.preventDefault(); }, { passive: false });
+  window.addEventListener("keydown", function (e) {
+    if (!view) return;
+    if (e.key === "+" || e.key === "=") view.d *= 0.85; else if (e.key === "-") view.d *= 1.18;
+    else if (e.key === "ArrowLeft") view.az -= 0.08; else if (e.key === "ArrowRight") view.az += 0.08;
+    else if (e.key === "ArrowUp") view.el += 0.05; else if (e.key === "ArrowDown") view.el -= 0.05;
+    else return;
+    anim = null; clampView(); dirty = true;
+  });
+  canvas.addEventListener("webglcontextlost", function (e) { e.preventDefault(); fail("The 3D view lost its graphics context. Reload the page to restore it."); });
+  requestAnimationFrame(loop);
+
+  function get(url, kind) { return fetch(url).then(function (r) { if (!r.ok) throw new Error("Could not load " + url + " (" + r.status + ")"); return kind === "json" ? r.json() : kind === "buf" ? r.arrayBuffer() : r.blob(); }); }
+  get("data/meta.json", "json").then(function (meta) {
+    WM = meta.w; HMM = meta.h; GW = meta.gw; GH = meta.gh;
+    view = PRESETS[0].get();
+    var maxTex = gl.getParameter(gl.MAX_TEXTURE_SIZE);
+    var texW = maxTex >= 4096 && !(coarse && (navigator.deviceMemory || 4) < 3) ? 4096 : 2048;
+    var texSize = 1; while (texSize * 2 <= Math.min(texW, maxTex)) texSize *= 2;
+    return Promise.all([
+      loadImg("data/height_" + GW + ".png"),
+      loadImg("data/texture_" + texW + ".jpg").catch(function () { return loadImg("data/texture_2048.jpg"); }),
+      get("data/buildings.bin", "buf")
+    ]).then(function (r) {
+      var hc = document.createElement("canvas"); hc.width = GW; hc.height = GH;
+      var hx = hc.getContext("2d"); hx.drawImage(r[0], 0, 0); var px = hx.getImageData(0, 0, GW, GH).data;
+      heights = new Float32Array(GW * GH); for (var i = 0; i < GW * GH; i++) heights[i] = px[i * 4] / 3;
+      // Texture must be power-of-two for mipmaps in WebGL1; draw the map into the top part is wrong, so resample whole map to POT
+      var tc = document.createElement("canvas"); tc.width = texSize; tc.height = texSize;
+      var tx2 = tc.getContext("2d"); tx2.imageSmoothingQuality = "high"; tx2.drawImage(r[1], 0, 0, texSize, texSize);
+      tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, tc);
+      gl.generateMipmap(gl.TEXTURE_2D);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      var an = gl.getExtension("EXT_texture_filter_anisotropic");
+      if (an) gl.texParameterf(gl.TEXTURE_2D, an.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(an.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
+      tProg = compile(gl, T_VS, T_FS); bProg = compile(gl, B_VS, B_FS);
+      buildTerrain();
+      var cells = (GW - 1) * (GH - 1) * 6;
+      if (!useUint && GW * GH > 65535) throw new Error("This device can't index the terrain mesh.");
+      var idx = useUint ? new Uint32Array(cells) : new Uint16Array(cells), q = 0;
+      for (var j = 0; j < GH - 1; j++) for (var i2 = 0; i2 < GW - 1; i2++) {
+        var a = j * GW + i2, b = a + 1, c = a + GW, d = c + 1;
+        idx[q++] = a; idx[q++] = c; idx[q++] = b; idx[q++] = b; idx[q++] = c; idx[q++] = d;
+      }
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, tIdx); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW); tCount = q;
+      var R = 200000, Y = -2.5;
+      var oc = new Float32Array([-R, -R, Y, 0, 1, 0, 0, 0, R, -R, Y, 0, 1, 0, 0, 0, R, R, Y, 0, 1, 0, 0, 0, -R, -R, Y, 0, 1, 0, 0, 0, R, R, Y, 0, 1, 0, 0, 0, -R, R, Y, 0, 1, 0, 0, 0]);
+      gl.bindBuffer(gl.ARRAY_BUFFER, oBuf); gl.bufferData(gl.ARRAY_BUFFER, oc, gl.STATIC_DRAW);
+      buildBuildings(r[2]);
+      dirty = true;
+      loading.classList.add("done");
+      window.__bermudaReady = true;
+    });
+  }).catch(function (err) { console.error(err); fail(String(err && err.message || err)); });
+})();
+</script>
+</body>
+</html>
